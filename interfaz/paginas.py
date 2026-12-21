@@ -505,7 +505,7 @@ class PaginaFacturas(Pagina):
         fa = _formulario()
         fa.setContentsMargins(0, 0, 0, 0)
         self.ancla = QLineEdit()
-        self.ancla.setPlaceholderText("Vacío (recomendado). Para EjidoSoft: E-MAIL:")
+        self.ancla.setPlaceholderText("Vacío (recomendado): se deduce solo de tus facturas")
         self.umbral = QSpinBox()
         self.umbral.setRange(50, 100)
         self.umbral.setSuffix(" %")
@@ -585,8 +585,10 @@ class PaginaFacturas(Pagina):
         return ""
 
     def guardar(self):
-        self.datos.guardar_ajuste("facturas", {"carpeta_base": self.base.text().strip(), "patron_mes": self._patron(),
-                                               "ancla": self.ancla.text().strip(), "umbral": self.umbral.value() / 100})
+        antes = self.datos.ajuste("facturas", {}) or {}  # conserva el membrete y el ancla aprendidos
+        self.datos.guardar_ajuste("facturas", {**antes, "carpeta_base": self.base.text().strip(),
+                                               "patron_mes": self._patron(), "ancla": self.ancla.text().strip(),
+                                               "umbral": self.umbral.value() / 100})
 
 
 # ====================================================================== clientes

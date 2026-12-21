@@ -9,7 +9,8 @@ from datetime import date
 from pathlib import Path
 
 from nucleo.datos import AVISADO, ENVIADO, Datos, huella_archivo
-from nucleo.emparejar import Identificacion, emails_de, identificar, leer_texto_pdf, nifs_en_texto
+from nucleo.emparejar import (Identificacion, ancla_de, emails_de, identificar, leer_texto_pdf, membrete_de,
+                              nifs_en_texto)
 
 # Estados de una fila (el color de cada uno está en interfaz/estilo.py)
 OK = "Lista"
@@ -33,6 +34,9 @@ AJUSTES_FACTURAS = {
     "patron_mes": "",          # vacío = las facturas están siempre en la carpeta base
     "ancla": "",
     "umbral": 0.7,
+    # aprendidos de las facturas (no se ven en Ajustes): ver emparejar.membrete_de y ancla_de
+    "membrete_auto": [],
+    "ancla_auto": "",
 }
 
 
@@ -179,8 +183,9 @@ def nifs_propios(textos: list[str]) -> set[str]:
 
 def identificar_fila(fila: Fila, texto: str, clientes: list[dict], empresa: dict, ajustes: dict,
                      ignorar: set[str] = frozenset()) -> Fila:
-    ident: Identificacion = identificar(texto, clientes, empresa, ajustes.get("ancla", ""),
-                                        float(ajustes.get("umbral", 0.7)), ignorar_nifs=ignorar)
+    ancla = ajustes.get("ancla", "") or ajustes.get("ancla_auto", "")
+    ident: Identificacion = identificar(texto, clientes, empresa, ancla, float(ajustes.get("umbral", 0.7)),
+                                        ignorar_nifs=ignorar, membrete=set(ajustes.get("membrete_auto") or []))
     fila.nombre_leido, fila.candidatos, fila.nifs = ident.nombre_leido, ident.candidatos, ident.nifs
     por_id = {c["id"]: c for c in clientes}
     if ident.cliente_id is None:
@@ -205,6 +210,21 @@ def analizar_pdf(ruta: Path, datos: Datos, clientes: list[dict], ajustes: dict) 
     return identificar_fila(fila, texto, clientes, datos.empresa(), ajustes) if texto is not None else fila
 
 
+def aprender_formato(textos: list[str], clientes: list[dict], datos: Datos, ajustes: dict) -> dict:
+    """
+    Con suficientes facturas, apunta qué líneas son el membrete y tras cuál va el
+    cliente, y lo guarda para cuando se mire un PDF suelto o una carpeta pequeña.
+    """
+    membrete = membrete_de(textos)
+    if not membrete:
+        return ajustes
+    nuevo = {"membrete_auto": sorted(membrete), "ancla_auto": ancla_de(textos, membrete, clientes)}
+    guardados = datos.ajuste("facturas", {}) or {}
+    if any(guardados.get(k) != v for k, v in nuevo.items()):
+        datos.guardar_ajuste("facturas", {**guardados, **nuevo})
+    return {**ajustes, **nuevo}
+
+
 def analizar_carpeta(carpeta: str, datos: Datos, avance=None) -> list[Fila]:
     ajustes = ajustes_facturas(datos)
     clientes = datos.clientes()
@@ -220,6 +240,7 @@ def analizar_carpeta(carpeta: str, datos: Datos, avance=None) -> list[Fila]:
     if propios and not empresa.get("nif") and len(propios) == 1:
         empresa = {**empresa, "nif": next(iter(propios))}
         datos.guardar_ajuste("empresa", empresa)  # se apunta para la próxima vez
+    ajustes = aprender_formato(textos, clientes, datos, ajustes)
     filas = [identificar_fila(f, t, clientes, empresa, ajustes, propios) if t is not None else f for f, t in leidas]
     if avance:
         avance(len(rutas), len(rutas), "")

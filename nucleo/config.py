@@ -16,7 +16,7 @@ NOMBRE_APP = "Cartero Facturas"
 # use la app perdería su configuración y la contraseña guardada.
 NOMBRE_INTERNO = "Cartero"
 EDITOR = "JghDesWeb"
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 
 
 def carpeta_datos() -> Path:

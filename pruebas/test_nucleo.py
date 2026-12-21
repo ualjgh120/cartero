@@ -299,3 +299,42 @@ def test_nif_propio_se_detecta_aunque_no_este_en_ajustes(datos, carpeta_mes):
     assert datos.empresa()["nif"] == "B04123456"  # y queda apuntado
     sin = [f for f in filas if f.archivo == "26-1080.pdf"][0]
     assert sin.estado == A.SIN_COINCIDENCIA and not sin.nifs  # nada que «aprender» por error
+
+
+# ------------------------------------------------------------ membrete y ancla aprendidos
+def _factura_con_cliente_en_membrete(ruta, cliente: str, calle: str = "C/ Mayor, 3") -> str:
+    """Como el caso real: la dirección de la empresa dice "Junto a Hnos. Torremar", que también es cliente."""
+    from utiles import crear_pdf
+    return crear_pdf(ruta, [
+        "SUMINISTROS LA VEGA, S.L.", "CTRA. NACIONAL, KM 12 (Junto Hnos. Torremar)",
+        "TEL. 950000000", "E-MAIL: info@suministroslavega.es", cliente, calle, "04110 - LA VEGA",
+        "FECHA FACTURA Nº CLIENTE", "BASE IMP. %IVA IMP. IVA TOTAL",
+    ])
+
+
+def test_cliente_del_membrete_no_sale_en_todas(datos, tmp_path):
+    cargar(datos, [{"nombre": "HNOS. TORREMAR S.A", "email": "b@l.es"},
+                   {"nombre": "VALSUR 301 S.L.U.", "email": "s@s.es"},
+                   {"nombre": "BIO SEMILLA, S.A.T.", "email": "b@s.es"},
+                   {"nombre": "S.A.T LA LOMA", "email": "p@p.es"},
+                   {"nombre": "ECOVEGA, S.L", "email": "e@n.es"}])
+    carpeta = tmp_path / "mes"
+    carpeta.mkdir()
+    _factura_con_cliente_en_membrete(carpeta / "1.pdf", "VALSUR 301 S.L.U.")
+    _factura_con_cliente_en_membrete(carpeta / "2.pdf", "BIO SEMILLA, S.A.T.")
+    _factura_con_cliente_en_membrete(carpeta / "3.pdf", "HNOS. TORREMAR S.A")
+    _factura_con_cliente_en_membrete(carpeta / "4.pdf", "ANA RUIZ PEREZ", "C/ RAFAEL LOMA Nº 43")
+    _factura_con_cliente_en_membrete(carpeta / "5.pdf", "CONSTRUVEGA 2024, S.L.")
+    filas = {f.archivo: f for f in A.analizar_carpeta(str(carpeta), datos)}
+    assert (filas["1.pdf"].cliente, filas["1.pdf"].estado) == ("VALSUR 301 S.L.U.", A.OK)
+    assert (filas["2.pdf"].cliente, filas["2.pdf"].estado) == ("BIO SEMILLA, S.A.T.", A.OK)
+    assert (filas["3.pdf"].cliente, filas["3.pdf"].estado) == ("HNOS. TORREMAR S.A", A.OK)
+    # "loma" de la calle no es el cliente "S.A.T La Loma"; "Construvega" no es "Ecovega"
+    assert filas["4.pdf"].estado == A.SIN_COINCIDENCIA
+    assert filas["5.pdf"].estado == A.SIN_COINCIDENCIA
+    # se apunta lo aprendido para mirar luego un PDF suelto
+    aprendido = A.ajustes_facturas(datos)
+    assert aprendido["ancla_auto"] == "E-MAIL: info@suministroslavega.es"
+    assert "CTRA. NACIONAL, KM 12 (Junto Hnos. Torremar)" in aprendido["membrete_auto"]
+    suelto = A.analizar_pdf(carpeta / "2.pdf", datos, datos.clientes(), aprendido)
+    assert (suelto.cliente, suelto.estado) == ("BIO SEMILLA, S.A.T.", A.OK)
